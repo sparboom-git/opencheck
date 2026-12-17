@@ -329,7 +329,10 @@ pub fn results_panel(app: &mut OpenCheckApp, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             // Long names are cut, not allowed to widen the panel.
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                // Whole tabs: they go to a second line in a narrow panel
+                // instead of lying under the filter button.
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 let total = app
                     .checking
                     .report
@@ -367,6 +370,9 @@ pub fn results_panel(app: &mut OpenCheckApp, ui: &mut egui::Ui) {
                     }
                 }
                 if app.checking.tab == ResultsTab::Issues {
+                    if ui.available_size_before_wrap().x < 100.0 {
+                        ui.end_row();
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         issues_ui::filter_button(app, ui);
                     });
@@ -486,8 +492,10 @@ fn results(app: &mut OpenCheckApp, ui: &mut egui::Ui) {
     selection_bar(app, ui, &mut actions);
     ui.separator();
 
+    // The chosen finding has its room under the list and scrolls in it, so
+    // nothing of it falls below the panel.
     let detail_height = if app.checking.selected.is_some() {
-        220.0
+        (ui.available_height() * 0.4).max(220.0)
     } else {
         0.0
     };
@@ -512,7 +520,10 @@ fn results(app: &mut OpenCheckApp, ui: &mut egui::Ui) {
 
     if let Some(id) = app.checking.selected.clone() {
         ui.separator();
-        finding_detail(app, ui, &id, &mut actions);
+        egui::ScrollArea::vertical()
+            .id_salt("finding_detail")
+            .auto_shrink([false, false])
+            .show(ui, |ui| finding_detail(app, ui, &id, &mut actions));
     }
     apply(app, actions, &ordered, true);
 }

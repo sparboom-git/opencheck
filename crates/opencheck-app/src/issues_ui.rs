@@ -223,14 +223,16 @@ pub fn issues(app: &mut OpenCheckApp, ui: &mut egui::Ui) {
 
     let mut show = None;
     let mut toggle = None;
-    let detail_height = if app.issues.selected.is_some() {
-        360.0
+    // With an issue chosen the list keeps about a third of the height; the
+    // issue has the rest and scrolls, so nothing of it falls below the panel.
+    let list_height = if app.issues.selected.is_some() {
+        (ui.available_height() * 0.34).max(100.0)
     } else {
-        0.0
+        ui.available_height()
     };
     egui::ScrollArea::vertical()
         .id_salt("issue_list")
-        .max_height((ui.available_height() - detail_height).max(100.0))
+        .max_height(list_height)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
@@ -264,76 +266,102 @@ pub fn issues(app: &mut OpenCheckApp, ui: &mut egui::Ui) {
                     if selected {
                         title = title.family(theme::bold());
                     }
-                    // Leave room for the badges after the title; a long title is cut.
-                    let response = crate::results_ui::bounded(ui, 150.0, |ui| {
-                        ui.add(
-                            egui::Button::selectable(selected, title)
-                                .frame_when_inactive(false)
-                                .truncate(),
-                        )
-                    })
-                    .on_hover_text(&issue.title);
-                    if issue.created_by == CLAUDE {
-                        ui.label(RichText::new(icon::SPARKLE).small().color(theme::accent()))
-                            .on_hover_text("Made by Claude");
-                    }
-                    if let Some(link) = &issue.bcf {
-                        let (glyph, tip) = if issue.needs_sending() {
-                            (
-                                icon::CLOUD_ARROW_UP,
-                                "Changed since it was sent to the BCF server",
-                            )
-                        } else {
-                            (icon::CLOUD_CHECK, "Up to date on the BCF server")
-                        };
-                        ui.label(RichText::new(glyph).small().color(theme::accent()))
-                            .on_hover_text(format!("{tip}\nStatus there: {}", link.remote_status));
-                    }
-                    if !issue.responsible.is_empty() {
-                        ui.label(
-                            RichText::new(
-                                issue
+                    // The badges keep their width at the right edge; the
+                    // title has the room that is left, and is cut to it.
+                    let response = ui
+                        .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if issue.solved_by_update {
+                                solved_badge(ui);
+                            } else {
+                                ui.label(
+                                    RichText::new(issue.status.label())
+                                        .small()
+                                        .color(theme::text_muted()),
+                                );
+                                let partly = issue.solved_count();
+                                if partly > 0 {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} {partly}/{}",
+                                            icon::CHECK_CIRCLE,
+                                            issue.findings.len()
+                                        ))
+                                        .small()
+                                        .color(theme::solved()),
+                                    )
+                                    .on_hover_text("Findings solved by model updates");
+                                }
+                            }
+                            if issue.findings.len() > 1 {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} {}",
+                                        icon::STACK,
+                                        issue.findings.len()
+                                    ))
+                                    .small()
+                                    .color(theme::text_muted()),
+                                )
+                                .on_hover_text("Findings bundled in this issue");
+                            }
+                            if !issue.responsible.is_empty() {
+                                // Three codes at most, so the title keeps its room.
+                                let mut codes: Vec<String> = issue
                                     .responsible
                                     .iter()
-                                    .map(|d| d.code())
-                                    .collect::<Vec<_>>()
-                                    .join(" "),
-                            )
-                            .small()
-                            .color(theme::text_muted()),
-                        )
-                        .on_hover_text("Responsible disciplines");
-                    }
-                    if issue.findings.len() > 1 {
-                        ui.label(
-                            RichText::new(format!("{} {}", icon::STACK, issue.findings.len()))
-                                .small()
-                                .color(theme::text_muted()),
-                        )
-                        .on_hover_text("Findings bundled in this issue");
-                    }
-                    if issue.solved_by_update {
-                        solved_badge(ui);
-                    } else {
-                        let partly = issue.solved_count();
-                        if partly > 0 {
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} {partly}/{}",
-                                    icon::CHECK_CIRCLE,
-                                    issue.findings.len()
-                                ))
-                                .small()
-                                .color(theme::solved()),
-                            )
-                            .on_hover_text("Findings solved by model updates");
-                        }
-                        ui.label(
-                            RichText::new(issue.status.label())
-                                .small()
-                                .color(theme::text_muted()),
-                        );
-                    }
+                                    .take(3)
+                                    .map(|d| d.code().to_owned())
+                                    .collect();
+                                if issue.responsible.len() > 3 {
+                                    codes.push(format!("+{}", issue.responsible.len() - 3));
+                                }
+                                ui.label(
+                                    RichText::new(codes.join(" "))
+                                        .small()
+                                        .color(theme::text_muted()),
+                                )
+                                .on_hover_text(format!(
+                                    "Responsible disciplines: {}",
+                                    issue
+                                        .responsible
+                                        .iter()
+                                        .map(|d| d.label())
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                ));
+                            }
+                            if let Some(link) = &issue.bcf {
+                                let (glyph, tip) = if issue.needs_sending() {
+                                    (
+                                        icon::CLOUD_ARROW_UP,
+                                        "Changed since it was sent to the BCF server",
+                                    )
+                                } else {
+                                    (icon::CLOUD_CHECK, "Up to date on the BCF server")
+                                };
+                                ui.label(RichText::new(glyph).small().color(theme::accent()))
+                                    .on_hover_text(format!(
+                                        "{tip}\nStatus there: {}",
+                                        link.remote_status
+                                    ));
+                            }
+                            if issue.created_by == CLAUDE {
+                                ui.label(
+                                    RichText::new(icon::SPARKLE).small().color(theme::accent()),
+                                )
+                                .on_hover_text("Made by Claude");
+                            }
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.add(
+                                    egui::Button::selectable(selected, title)
+                                        .frame_when_inactive(false)
+                                        .truncate(),
+                                )
+                            })
+                            .inner
+                        })
+                        .inner
+                        .on_hover_text(&issue.title);
                     if response.clicked() {
                         show = Some(issue.guid.clone());
                     }
@@ -573,6 +601,14 @@ fn issue_detail(app: &mut OpenCheckApp, ui: &mut egui::Ui, guid: &str) {
     disciplines.extend(issue.responsible.iter().copied());
     disciplines.sort_by_key(|d| *d as u8);
     disciplines.dedup();
+    // The issue scrolls in the room under the list; its buttons stay in
+    // view below it.
+    let actions_height = ui.spacing().interact_size.y + ui.spacing().item_spacing.y + 4.0;
+    egui::ScrollArea::vertical()
+        .id_salt("issue_detail")
+        .max_height((ui.available_height() - actions_height).max(60.0))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
     if issue.solved_by_update {
         egui::Frame::new()
             .fill(theme::solved().gamma_multiply(0.12))
@@ -594,23 +630,22 @@ fn issue_detail(app: &mut OpenCheckApp, ui: &mut egui::Ui, guid: &str) {
             .add(egui::TextEdit::singleline(&mut issue.title).desired_width(f32::INFINITY))
             .changed();
     });
-    egui::Grid::new("issue_fields")
-        .num_columns(2)
-        .spacing([10.0, 6.0])
-        .show(ui, |ui| {
-            ui.label(RichText::new("Status").color(theme::text_muted()));
-            egui::ComboBox::from_id_salt("issue_status")
-                .selected_text(issue.status.label())
-                .show_ui(ui, |ui| {
-                    for s in IssueStatus::ALL {
-                        changed |= ui
-                            .selectable_value(&mut issue.status, s, s.label())
-                            .changed();
-                    }
-                });
-            ui.end_row();
-            ui.label(RichText::new("Criticality").color(theme::text_muted()))
-                .on_hover_text("C402 categories: C1 not critical, C2 critical, C3 very critical");
+    field(ui, "Status", "", |ui| {
+        egui::ComboBox::from_id_salt("issue_status")
+            .selected_text(issue.status.label())
+            .show_ui(ui, |ui| {
+                for s in IssueStatus::ALL {
+                    changed |= ui
+                        .selectable_value(&mut issue.status, s, s.label())
+                        .changed();
+                }
+            });
+    });
+    field(
+        ui,
+        "Criticality",
+        "C402 categories: C1 not critical, C2 critical, C3 very critical",
+        |ui| {
             egui::ComboBox::from_id_salt("issue_priority")
                 .selected_text(c402::label(issue.priority))
                 .show_ui(ui, |ui| {
@@ -621,66 +656,65 @@ fn issue_detail(app: &mut OpenCheckApp, ui: &mut egui::Ui, guid: &str) {
                             .changed();
                     }
                 });
-            ui.end_row();
-            ui.label(RichText::new("Responsible").color(theme::text_muted()));
-            ui.horizontal_wrapped(|ui| {
-                for d in &disciplines {
-                    let on = issue.responsible.contains(d);
-                    let text = RichText::new(d.code()).color(if on {
-                        discipline_color(*d)
-                    } else {
-                        theme::text_muted()
-                    });
-                    let text = if on { text.strong() } else { text };
-                    if ui
-                        .add(egui::Button::selectable(on, text))
-                        .on_hover_text(format!(
-                            "{}: click to {} as responsible",
-                            d.label(),
-                            if on { "remove" } else { "add" }
-                        ))
-                        .clicked()
-                    {
-                        if on {
-                            issue.responsible.retain(|x| x != d);
-                        } else {
-                            issue.responsible.push(*d);
-                        }
-                        changed = true;
-                    }
-                }
-            });
-            ui.end_row();
-            ui.label(RichText::new("Assigned to").color(theme::text_muted()));
-            ui.horizontal(|ui| {
-                let (edited, done) =
-                    person_picker(ui, ("assigned", guid), &mut issue.assigned_to, &suggestions);
-                changed |= edited;
-                remember |= done;
-                if issue.assigned_to.is_empty()
-                    && let Some(person) = issue.effective_assignee(link.as_ref())
-                {
-                    ui.label(
-                        RichText::new(format!("→ {person}"))
-                            .small()
-                            .color(theme::text_muted()),
-                    )
-                    .on_hover_text("The default person of the first responsible discipline");
-                }
-            });
-            ui.end_row();
-            ui.label(RichText::new("Issued by").color(theme::text_muted()));
-            let by = if issue.created_by.is_empty() {
-                "–".to_owned()
-            } else if issue.created_by == CLAUDE {
-                format!("{}  {CLAUDE}", icon::SPARKLE)
+        },
+    );
+    field(ui, "Responsible", "", |ui| {
+        // Whole buttons move to the next line; none is cut.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        for d in &disciplines {
+            let on = issue.responsible.contains(d);
+            let text = RichText::new(d.code()).color(if on {
+                discipline_color(*d)
             } else {
-                issue.created_by.clone()
-            };
-            ui.label(format!("{by} · {}", when(&issue.created)))
-                .on_hover_text("Who made the issue, and when");
-            ui.end_row();
-        });
+                theme::text_muted()
+            });
+            let text = if on { text.strong() } else { text };
+            if ui
+                .add(egui::Button::selectable(on, text))
+                .on_hover_text(format!(
+                    "{}: click to {} as responsible",
+                    d.label(),
+                    if on { "remove" } else { "add" }
+                ))
+                .clicked()
+            {
+                if on {
+                    issue.responsible.retain(|x| x != d);
+                } else {
+                    issue.responsible.push(*d);
+                }
+                changed = true;
+            }
+        }
+    });
+    field(ui, "Assigned to", "", |ui| {
+        let (edited, done) =
+            person_picker(ui, ("assigned", guid), &mut issue.assigned_to, &suggestions);
+        changed |= edited;
+        remember |= done;
+        if issue.assigned_to.is_empty()
+            && let Some(person) = issue.effective_assignee(link.as_ref())
+        {
+            ui.label(
+                RichText::new(format!("→ {person}"))
+                    .small()
+                    .color(theme::text_muted()),
+            )
+            .on_hover_text("The default person of the first responsible discipline");
+        }
+    });
+    field(ui, "Issued by", "", |ui| {
+        let by = if issue.created_by.is_empty() {
+            "–".to_owned()
+        } else if issue.created_by == CLAUDE {
+            format!("{}  {CLAUDE}", icon::SPARKLE)
+        } else {
+            issue.created_by.clone()
+        };
+        let text = format!("{by} · {}", when(&issue.created));
+        ui.add(egui::Label::new(&text).truncate())
+            .on_hover_text(format!("Who made the issue, and when\n{text}"));
+    });
     if let Some(bcf) = &issue.bcf {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(icon::CLOUD).color(theme::accent()));
@@ -872,15 +906,9 @@ fn issue_detail(app: &mut OpenCheckApp, ui: &mut egui::Ui, guid: &str) {
                 });
             }
         });
+        });
+    ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(format!(
-                "Created {}",
-                issue.created.replace('T', " ").trim_end_matches('Z')
-            ))
-            .small()
-            .color(theme::text_muted()),
-        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
                 .button(RichText::new(format!("{}  Remove", icon::TRASH)).color(theme::danger()))
@@ -895,6 +923,20 @@ fn issue_detail(app: &mut OpenCheckApp, ui: &mut egui::Ui, guid: &str) {
             {
                 update_view = true;
             }
+            // What room is left, at the left edge, cut when it is short.
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "Created {}",
+                            issue.created.replace('T', " ").trim_end_matches('Z')
+                        ))
+                        .small()
+                        .color(theme::text_muted()),
+                    )
+                    .truncate(),
+                );
+            });
         });
     });
 
@@ -952,6 +994,34 @@ fn solved_badge(ui: &mut egui::Ui) {
         .on_hover_text("Every finding of this issue disappeared after a model update");
 }
 
+/// Width of the column with the names of an issue's fields.
+const FIELD_NAME: f32 = 88.0;
+
+/// A field of the issue: its name in a column of its own, never cut, and the
+/// value after it, which wraps within the panel instead of widening it.
+fn field(ui: &mut egui::Ui, name: &str, tip: &str, value: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal_top(|ui| {
+        let height = ui.spacing().interact_size.y;
+        let label = ui
+            .allocate_ui_with_layout(
+                egui::vec2(FIELD_NAME, height),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_size(egui::vec2(FIELD_NAME, height));
+                    ui.add(
+                        egui::Label::new(RichText::new(name).color(theme::text_muted())).extend(),
+                    )
+                },
+            )
+            .inner;
+        if !tip.is_empty() {
+            label.on_hover_text(tip);
+        }
+        ui.horizontal_wrapped(value);
+    });
+    ui.add_space(2.0);
+}
+
 /// Initials or an e-mail address, typed in or picked from people used before.
 /// Returns (changed, finished): finished when typing ended or a person was
 /// picked, so only whole names are remembered.
@@ -965,7 +1035,8 @@ pub fn person_picker(
         egui::TextEdit::singleline(value)
             .id_salt(&id)
             .hint_text("Initials, e.g. ABC")
-            .desired_width(150.0),
+            // Narrower in a narrow panel, with room for the list of people.
+            .desired_width((ui.available_width() - 40.0).clamp(60.0, 150.0)),
     );
     let mut changed = response.changed();
     let mut finished = response.lost_focus();
