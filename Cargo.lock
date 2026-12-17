@@ -3573,7 +3573,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "opencheck-app"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3608,7 +3608,7 @@ dependencies = [
 
 [[package]]
 name = "opencheck-cli"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3622,7 +3622,7 @@ dependencies = [
 
 [[package]]
 name = "opencheck-core"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "glam 0.31.1",
  "humantime",
@@ -3644,7 +3644,7 @@ dependencies = [
 
 [[package]]
 name = "opencheck-rvt"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "opencheck-core",
  "rvt",
@@ -3653,7 +3653,7 @@ dependencies = [
 
 [[package]]
 name = "opencheck-smc"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "earcutr",
  "glam 0.31.1",
