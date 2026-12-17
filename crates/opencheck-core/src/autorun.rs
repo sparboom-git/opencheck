@@ -50,8 +50,10 @@ pub struct AutorunConfig {
     /// Information level (LOD) for information rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<String>,
-    /// Id of the classification system whose codes information rules check,
-    /// e.g. `bimtypecode-2022-dk`; omitted: the codes are not checked.
+    /// Id of the classification system the project uses, e.g. `ccs` or
+    /// `bimtypecode-2022-dk`: where information rules read the
+    /// classification code, and for a system with a list a check of the
+    /// codes. Omitted: a code of any system counts, none is checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub classification: Option<String>,
     #[serde(default)]

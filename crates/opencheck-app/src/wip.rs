@@ -131,9 +131,9 @@ const FEATURES: &[Feature] = &[
     },
     Feature {
         name: "Classification codes",
-        what: "A tick on the card of the Information: LOD DK ruleset: also check the \
-               classification codes themselves against a classification system (BIMTypeCode \
-               2022 DK), that a code is in the list and fits the element. The results get a \
+        what: "With BIMTypeCode 2022 DK chosen as the classification system on the card of \
+               the Information: LOD DK ruleset, the classification codes themselves are \
+               checked too: that a code is in the list and fits the element. The results get a \
                section of their own. Which IFC classes a code belongs on is OpenCheck's own \
                judgement and still being tuned.",
     },

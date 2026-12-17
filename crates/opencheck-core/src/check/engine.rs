@@ -1106,7 +1106,8 @@ fn check_information(
         tidy_parts(&mut model.parts, order);
     }
     // The codes themselves, apart from whether they are there.
-    if let Some(system) = &job.classification {
+    // A system without a list only decides where the code is read.
+    if let Some(system) = job.classification.as_ref().filter(|s| s.checks_codes()) {
         let (wrong, classification) =
             check_classification(models, job, rule, ruleset_id, system, standard);
         findings.extend(wrong);

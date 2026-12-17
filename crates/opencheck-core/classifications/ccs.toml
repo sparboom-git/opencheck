@@ -1,0 +1,25 @@
+# CCS (Cuneco Classification System): where a model keeps the code.
+#
+# There is no list of codes here: the CCS tables are not ours to ship, so
+# the codes themselves are not checked. Choosing CCS for a project decides
+# where the information rule looks for the classification code and the type
+# id, so a code of another system does not count as the project's code.
+
+[classification]
+id = "ccs"
+name = "CCS"
+version = ""
+publisher = "Molio"
+
+# Where the code is read, first match first, written as the sources of an
+# information standard. A project can change them under "Where to look".
+[[code]]
+property = "^CCS ?(Classification|ClassCode|Code|Kode)$"
+
+# A classification reference of the system.
+[[code]]
+classification = true
+scheme = "^CCS"
+
+[[identifier]]
+property = "^CCS ?(Main)?TypeID$"

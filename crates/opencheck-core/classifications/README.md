@@ -5,6 +5,10 @@ model against. See
 [docs/information-requirements.md](../../../docs/information-requirements.md#classification-codes)
 for what the check does.
 
+A system whose list is not ours to ship (CCS, CCI) is its `<id>.toml`
+alone: it says where a model keeps the code, and the codes themselves are
+not checked.
+
 A system in one edition is three files with the same name:
 
 | File | What it is | Whose |

@@ -507,73 +507,116 @@ fn ruleset_cards(app: &mut OpenCheckApp, ui: &mut egui::Ui) {
 "));
                         }
                     });
-                    // Still under development: offered with WIP on, and
-                    // shown whenever the project already uses it.
-                    if wip_on || classification.is_some() {
-                        ui.horizontal(|ui| {
-                            let mut on = classification.is_some();
-                            let tick = ui
-                                .checkbox(
-                                    &mut on,
-                                    RichText::new(format!("{}  Classification", icon::TAG)).small(),
-                                )
-                                .on_hover_text(
-                                    "Also check the classification codes themselves: that a \
-                                     code is in the chosen classification system and fits the \
-                                     element, e.g. no pipe code on a wall. Whether a code is \
-                                     there is checked as before.",
-                                );
-                            if tick.changed() {
-                                new_classification = Some(
-                                    on.then(|| systems.first().map(|s| s.info.id.clone()))
-                                        .flatten(),
-                                );
-                            }
-                            if let Some(chosen) = &classification {
-                                let known = systems.iter().find(|s| s.info.id == *chosen);
-                                let text = match known {
-                                    Some(system) => RichText::new(system.info.label()).small(),
-                                    None => RichText::new(format!("{chosen} (unknown)"))
-                                        .small()
-                                        .color(theme::danger()),
-                                };
-                                let combo =
-                                    egui::ComboBox::from_id_salt(("classification", &entry.path))
-                                        .selected_text(text)
-                                        .show_ui(ui, |ui| {
-                                            for system in systems {
-                                                let info = &system.info;
-                                                if ui
-                                                    .selectable_label(
-                                                        info.id == *chosen,
-                                                        info.label(),
-                                                    )
-                                                    .on_hover_text(info.provenance())
-                                                    .clicked()
-                                                {
-                                                    new_classification =
-                                                        Some(Some(info.id.clone()));
-                                                }
+                    // The classification system the project uses: where
+                    // the code is read, and for a system with a list, a
+                    // check of the codes themselves. That check is still
+                    // under development, so a system with a list is
+                    // offered with WIP on, and shown whenever the project
+                    // already uses it.
+                    let offered = |system: &opencheck_core::check::ClassificationSystem| {
+                        wip_on
+                            || !system.checks_codes()
+                            || classification.as_deref() == Some(system.info.id.as_str())
+                    };
+                    let what = |system: &opencheck_core::check::ClassificationSystem| {
+                        if system.checks_codes() {
+                            "The classification code and the type id are read where this \
+                             system keeps them, and the codes themselves are checked: in the \
+                             list, and fitting the element."
+                        } else {
+                            "The classification code and the type id are read where this \
+                             system keeps them. The codes themselves are not checked: \
+                             OpenCheck has no list of this system's codes."
+                        }
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        let mut on = classification.is_some();
+                        let tick = ui
+                            .checkbox(
+                                &mut on,
+                                RichText::new(format!("{}  Classification", icon::TAG)).small(),
+                            )
+                            .on_hover_text(
+                                "Choose the classification system the project uses. The \
+                                 classification code and the type id then count only where \
+                                 that system keeps them, so a code of another system in the \
+                                 model is not taken for the project's. Off: a code of any \
+                                 system counts.",
+                            );
+                        if tick.changed() {
+                            new_classification = Some(
+                                on.then(|| {
+                                    systems
+                                        .iter()
+                                        .find(|s| offered(s))
+                                        .map(|s| s.info.id.clone())
+                                })
+                                .flatten(),
+                            );
+                        }
+                        if let Some(chosen) = &classification {
+                            let known = systems.iter().find(|s| s.info.id == *chosen);
+                            let text = match known {
+                                Some(system) => RichText::new(system.info.label()).small(),
+                                None => RichText::new(format!("{chosen} (unknown)"))
+                                    .small()
+                                    .color(theme::danger()),
+                            };
+                            let combo =
+                                egui::ComboBox::from_id_salt(("classification", &entry.path))
+                                    .selected_text(text)
+                                    .show_ui(ui, |ui| {
+                                        for system in systems.iter().filter(|s| offered(s)) {
+                                            let info = &system.info;
+                                            let label = if system.checks_codes() {
+                                                format!("{}  ·  codes checked", info.label())
+                                            } else {
+                                                info.label()
+                                            };
+                                            if ui
+                                                .selectable_label(info.id == *chosen, label)
+                                                .on_hover_text(format!(
+                                                    "{}\n{}",
+                                                    what(system),
+                                                    info.provenance()
+                                                ))
+                                                .clicked()
+                                            {
+                                                new_classification = Some(Some(info.id.clone()));
                                             }
-                                        })
-                                        .response;
-                                match known {
-                                    Some(system) => combo.on_hover_text(format!(
-                                        "{}\n{}\n{}",
+                                        }
+                                    })
+                                    .response;
+                            match known {
+                                Some(system) => {
+                                    combo.on_hover_text(format!(
+                                        "{}\n{}\n{}\n{}",
                                         system.info.label(),
+                                        what(system),
                                         system.info.provenance(),
                                         system.info.source
-                                    )),
-                                    None => combo.on_hover_text(
+                                    ));
+                                    if system.checks_codes() {
+                                        wip_tag(ui);
+                                    } else {
+                                        ui.label(
+                                            RichText::new("codes not checked")
+                                                .small()
+                                                .color(theme::text_muted()),
+                                        )
+                                        .on_hover_text(what(system));
+                                    }
+                                }
+                                None => {
+                                    combo.on_hover_text(
                                         "The project names a classification system this \
-                                         version of OpenCheck does not have, so the codes are \
-                                         not checked.",
-                                    ),
-                                };
-                            }
-                            wip_tag(ui);
-                        });
-                    }
+                                         version of OpenCheck does not have, so a code of any \
+                                         system counts and the codes are not checked.",
+                                    );
+                                }
+                            };
+                        }
+                    });
                     ui.horizontal(|ui| {
                         let text = if adapted {
                             format!("{}  Where to look (adapted)…", icon::SLIDERS_HORIZONTAL)

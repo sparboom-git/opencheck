@@ -201,21 +201,25 @@ description says so. Each check can be left out by hand.
 
 ## Classification codes
 
-The information rule checks that a classification code is *there*. Whether
-the code itself is right is a check of its own, switched on with the tick
-**Classification** on the card of the "Information: LOD DK" ruleset. It is a
-feature under development: the tick is offered with *WIP* on in *File →
-Settings*, and stays on a project that uses it.
+The information rule checks that a classification code is *there*. Which
+code counts is the project's choice: tick **Classification** on the card of
+the "Information: LOD DK" ruleset and choose the **classification system**
+the project uses. Without the tick a code of any system counts.
 
-Next to the tick you choose the **classification system and its edition**
-as one choice, so it is never in doubt which list the codes were checked
-against. OpenCheck ships one:
+| System | Codes checked | Edition | Publisher | Licence |
+|---|---|---|---|---|
+| CCS | no | | Molio | |
+| CCI | no | | CCI Collaboration | |
+| BIMTypeCode 2022 DK | yes | 2. udgave, 2023-06-30 | BIM7AA | CC BY-ND 4.0 |
 
-| System | Edition | Publisher | Licence |
-|---|---|---|---|
-| BIMTypeCode 2022 DK | 2. udgave, 2023-06-30 | BIM7AA | CC BY-ND 4.0 |
-
-The list is the publisher's own, unchanged; see
+For CCS and CCI the choice decides where the code is looked for, no more:
+OpenCheck has no list of their codes, so the codes themselves are not
+checked. For BIMTypeCode the system and its edition are one choice, so it
+is never in doubt which list the codes were checked against, and whether
+the code itself is right is checked too. That check is a feature under
+development: BIMTypeCode is offered with *WIP* on in *File → Settings*, and
+stays on a project that uses it. Its list is the publisher's own,
+unchanged; see
 [crates/opencheck-core/classifications](../crates/opencheck-core/classifications/README.md).
 
 **The choice also decides where the code is looked for.** Models often
@@ -224,13 +228,19 @@ a `CCIClassCode` and a `BIMTypeCode`. Without a system chosen, the item
 *Klassifikationskode* is there when any of them is. With a system chosen,
 the items *Klassifikationskode* and *Type (-kode/-ID)* are read only where
 that system keeps them, so a wall with a CCS code alone lacks its
-classification code when the project uses BIMTypeCode. The code that
-counts as there is then the same code that is checked against the list.
+classification code when the project uses BIMTypeCode, and a wall with a
+BIMTypeCode alone lacks it when the project uses CCS. The code that counts
+as there is then the same code that is checked against the list.
 *Where to look…* shows these sources as the standard's and can change them,
 e.g. when a project keeps the type code in a property of its own; the code
 check reads the code from the same place.
 
-**What is checked.** Every element the information rule checks, except
+CCS keeps the code in the property `CCSClassCode` (or `CCSClassification`,
+`CCSCode`) or in a classification reference of CCS, and the type id in
+`CCSTypeID`; CCI likewise with `CCI` in the names.
+
+**What is checked** of the codes themselves, with BIMTypeCode chosen:
+every element the information rule checks, except
 spaces and openings, which carry no type code:
 
 - The code is one of the list's codes at the level elements carry. For

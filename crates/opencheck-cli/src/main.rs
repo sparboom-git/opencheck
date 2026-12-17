@@ -69,8 +69,10 @@ enum Command {
         /// IDS 1.0 file to check the models against. Repeat for several.
         #[arg(long = "ids")]
         ids: Vec<PathBuf>,
-        /// Classification system whose codes information rules check, e.g.
-        /// bimtypecode-2022-dk (see `opencheck classifications`). Default:
+        /// Classification system the project uses, e.g. ccs or
+        /// bimtypecode-2022-dk (see `opencheck classifications`): where
+        /// information rules read the classification code, and with
+        /// bimtypecode-2022-dk also a check of the codes. Default:
         /// the codes are not checked.
         #[arg(long)]
         classification: Option<String>,
@@ -146,14 +148,23 @@ fn main() -> Result<()> {
         Command::Classifications => {
             for system in builtin_classifications() {
                 let info = &system.info;
-                println!(
-                    "{:<24} {}  ({}; {} codes)",
-                    info.id,
-                    info.label(),
-                    info.provenance(),
-                    system.usable().count()
-                );
-                println!("{:<24} {}", "", info.source);
+                if system.checks_codes() {
+                    println!(
+                        "{:<24} {}  ({}; {} codes)",
+                        info.id,
+                        info.label(),
+                        info.provenance(),
+                        system.usable().count()
+                    );
+                    println!("{:<24} {}", "", info.source);
+                } else {
+                    println!(
+                        "{:<24} {}  ({}; where the code is read, the codes are not checked)",
+                        info.id,
+                        info.label(),
+                        info.provenance()
+                    );
+                }
             }
             Ok(())
         }

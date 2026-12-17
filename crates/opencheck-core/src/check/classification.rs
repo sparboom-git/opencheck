@@ -17,6 +17,10 @@
 //! that is checked, and a wall with only a CCS code has no code when the
 //! project uses BIMTypeCode. See [`ClassificationSystem::applied_to`].
 //!
+//! A system may come without a list, when the list is not ours to ship (CCS,
+//! CCI). Choosing it still decides where the code is looked for; the codes
+//! themselves are then not checked. See [`ClassificationSystem::checks_codes`].
+//!
 //! A system is three files in `classifications/`: `<id>.toml` says what the
 //! list is and where a model keeps the code, `<id>.txt` is the publisher's
 //! list (code, name and level, separated by tabs) and `<id>.expect.toml`
@@ -59,7 +63,9 @@ pub struct ClassificationInfo {
     pub licence: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub licence_url: String,
-    /// The level of the list's hierarchy whose codes elements carry.
+    /// The level of the list's hierarchy whose codes elements carry; not
+    /// used by a system without a list.
+    #[serde(default)]
     pub code_level: u8,
     /// Names that mark a code as not in use, e.g. `FRI`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -70,9 +76,10 @@ pub struct ClassificationInfo {
 }
 
 impl ClassificationInfo {
-    /// System and version, e.g. `BIMTypeCode 2022 DK`.
+    /// System and version, e.g. `BIMTypeCode 2022 DK`, or the system alone
+    /// when it is not tied to one, e.g. `CCS`.
     pub fn label(&self) -> String {
-        format!("{} {}", self.name, self.version)
+        format!("{} {}", self.name, self.version).trim().to_owned()
     }
 
     /// Edition, publisher and licence on one line, e.g. `2. udgave,
@@ -231,7 +238,8 @@ impl ClassificationSystem {
                 level,
             });
         }
-        if !entries.iter().any(|e| e.level == info.code_level) {
+        // Without a list the system only says where the code is kept.
+        if !entries.is_empty() && !entries.iter().any(|e| e.level == info.code_level) {
             return Err(invalid(format!(
                 "classification '{}' has no codes at level {}",
                 info.id, info.code_level
@@ -270,6 +278,12 @@ impl ClassificationSystem {
             not_judged,
             expectations,
         })
+    }
+
+    /// Whether the codes themselves are checked: the system has a list. One
+    /// without only decides where the code is read.
+    pub fn checks_codes(&self) -> bool {
+        !self.entries.is_empty()
     }
 
     /// A line of the list by its code.
@@ -683,12 +697,27 @@ pub struct BuiltinClassification {
     pub expect: &'static str,
 }
 
-pub const BUILTIN_CLASSIFICATIONS: &[BuiltinClassification] = &[BuiltinClassification {
-    id: "bimtypecode-2022-dk",
-    system: include_str!("../../classifications/bimtypecode-2022-dk.toml"),
-    list: include_str!("../../classifications/bimtypecode-2022-dk.txt"),
-    expect: include_str!("../../classifications/bimtypecode-2022-dk.expect.toml"),
-}];
+pub const BUILTIN_CLASSIFICATIONS: &[BuiltinClassification] = &[
+    BuiltinClassification {
+        id: "bimtypecode-2022-dk",
+        system: include_str!("../../classifications/bimtypecode-2022-dk.toml"),
+        list: include_str!("../../classifications/bimtypecode-2022-dk.txt"),
+        expect: include_str!("../../classifications/bimtypecode-2022-dk.expect.toml"),
+    },
+    // Without a list: they decide where the code is read, no more.
+    BuiltinClassification {
+        id: "ccs",
+        system: include_str!("../../classifications/ccs.toml"),
+        list: "",
+        expect: "",
+    },
+    BuiltinClassification {
+        id: "cci",
+        system: include_str!("../../classifications/cci.toml"),
+        list: "",
+        expect: "",
+    },
+];
 
 /// The built-in systems, parsed once, in the order they are offered.
 pub fn builtin_classifications() -> &'static [Arc<ClassificationSystem>] {
@@ -1065,6 +1094,25 @@ mod tests {
                 .iter()
                 .all(|f| f.kind != FindingKind::Classification)
         );
+
+        // With CCS chosen it is the other way round: both walls have a CCS
+        // code, read where CCS keeps it, and the wall with a type id of
+        // BIMTypeCode alone lacks its type id. CCS has no list here, so the
+        // codes themselves are not checked.
+        let ccs = run(builtin_classification("ccs"));
+        let (present, required, found_in) = item(&ccs, "classification-code");
+        assert_eq!((present, required), (2, 2));
+        assert!(
+            found_in.iter().all(|(place, _)| place.contains("CCS")),
+            "{found_in:?}"
+        );
+        assert_eq!(item(&ccs, "type-id").0, 1);
+        assert!(ccs.information.as_ref().unwrap().classification.is_none());
+        assert!(
+            ccs.findings
+                .iter()
+                .all(|f| f.kind != FindingKind::Classification)
+        );
     }
 
     #[test]
@@ -1220,6 +1268,24 @@ mod tests {
             row.found_in,
             vec![("BIMTypeCode.BIMTypeCode".to_owned(), 3)]
         );
+    }
+
+    #[test]
+    fn a_system_without_a_list_only_says_where_the_code_is_kept() {
+        for (id, label) in [("ccs", "CCS"), ("cci", "CCI")] {
+            let system = builtin_classification(id).expect("built in");
+            assert_eq!(system.info.label(), label);
+            assert!(!system.checks_codes());
+            let base = crate::check::builtin_standard("opencheck.information.lod-dk").unwrap();
+            let narrowed = system.applied_to(base);
+            let code = narrowed.item_with_role(ItemRole::Code).unwrap();
+            assert_eq!(code.any, system.code_sources());
+            assert_eq!(code.description, format!("Classification code of {label}."));
+            let names: String = code.any.iter().map(Source::label).collect();
+            assert!(names.contains(label), "{names}");
+            assert!(!names.contains("BIM"), "{names}");
+        }
+        assert!(system().checks_codes());
     }
 
     #[test]

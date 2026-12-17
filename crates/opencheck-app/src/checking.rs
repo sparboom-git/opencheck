@@ -310,9 +310,10 @@ pub struct Checking {
     pub level: Option<String>,
     /// Models that use another level than the project.
     pub model_levels: FxHashMap<ModelId, String>,
-    /// Id of the classification system, in one edition, whose codes the
-    /// information rules check (`bimtypecode-2022-dk`); None: the codes
-    /// themselves are not checked.
+    /// Id of the classification system the project uses (`ccs`, or with an
+    /// edition `bimtypecode-2022-dk`): the information rules read the
+    /// classification code where it keeps it, and check the codes
+    /// themselves when it has a list. None: a code of any system counts.
     pub classification: Option<String>,
     /// Working area: only elements touching it are shown and checked.
     pub area: Option<opencheck_core::area::WorkArea>,
@@ -571,17 +572,18 @@ impl Checking {
         }
     }
 
-    /// The classification system the project checks codes against; None
-    /// when it checks none, or names one this version does not have.
+    /// The classification system the project uses; None when it has chosen
+    /// none, or names one this version does not have.
     pub fn classification_system(&self) -> Option<Arc<ClassificationSystem>> {
         self.classification
             .as_deref()
             .and_then(builtin_classification)
     }
 
-    /// Chooses the classification system; None stops checking the codes.
-    /// The choice also decides where the information rule reads the
-    /// classification code and the type id.
+    /// Chooses the classification system; None lets a code of any system
+    /// count. The choice decides where the information rule reads the
+    /// classification code and the type id, and whether the codes
+    /// themselves are checked (a system with a list).
     pub fn set_classification(&mut self, id: Option<String>) {
         if self.classification != id {
             self.classification = id;

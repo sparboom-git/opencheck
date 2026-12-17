@@ -133,10 +133,11 @@ decisions on findings.
 `level` is the information level (LOD) the project is checked at; omitted
 means the standard's default. `model_levels` lists models, by position, that
 use another level than the project. `classification` (optional) is the id of
-the classification system, in one edition, that the classification codes
-are checked against (see
+the classification system the project uses, e.g. `ccs`, `cci` or
+`bimtypecode-2022-dk`: where the classification code is read, and for a
+system with a list the edition the codes are checked against (see
 [information-requirements.md](information-requirements.md#classification-codes));
-omitted means the codes themselves are not checked. `area` (optional) is the working area:
+omitted means a code of any system counts and none is checked. `area` (optional) is the working area:
 a rectangle in plan, `{ "center": [x, y], "half": [hx, hy], "angle": radians }`
 in world coordinates (metres); only elements whose extent touches it are
 shown and checked.
