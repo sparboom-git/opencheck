@@ -987,6 +987,10 @@ fn empty_properties(ui: &mut egui::Ui) {
             ("F / Home", "Zoom to selection / everything"),
             ("H / I / X", "Hide / isolate / X-ray"),
             ("C", "Section just above the selection"),
+            (
+                "Z Z",
+                "Copy the ids of the selection, for Select by ID in Revit",
+            ),
             ("P", "Parallel view: no perspective"),
             ("M", "Measure with the laser"),
         ] {

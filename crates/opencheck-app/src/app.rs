@@ -90,6 +90,26 @@ pub enum IssueTarget {
     Existing(String),
 }
 
+/// `zz` in the 3D view copies the ids of the selection.
+#[derive(Default)]
+pub struct IdCopy {
+    /// When Z was last pressed.
+    pressed: Option<f64>,
+    /// The elements last copied from, and which model's ids were taken.
+    last: Option<(Vec<ElementRef>, ModelId)>,
+}
+
+/// Ids as Revit's Select by ID takes them: once each, with `;` between.
+fn id_list(ids: impl IntoIterator<Item = String>) -> String {
+    let mut list: Vec<String> = Vec::new();
+    for id in ids {
+        if !id.is_empty() && !list.contains(&id) {
+            list.push(id);
+        }
+    }
+    list.join(";")
+}
+
 /// Something that would discard unsaved changes, waiting for the user's answer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PendingAction {
@@ -165,6 +185,8 @@ pub struct OpenCheckApp {
     frame_ms: (f32, f32, f64),
     /// Point of the finding or issue under review, for the marker in the 3D view.
     pub focus_marker: Option<Vec3>,
+    /// The double press of Z and the model its ids were last copied from.
+    pub id_copy: IdCopy,
     pub tab: Tab,
     pub jobs: Jobs,
     pub session: Session,
@@ -234,6 +256,7 @@ impl OpenCheckApp {
             frame_stats: false,
             frame_ms: (0.0, 0.0, 0.0),
             focus_marker: None,
+            id_copy: IdCopy::default(),
             tab: Tab::Model,
             jobs: Jobs::default(),
             session: Session::default(),
@@ -1125,6 +1148,79 @@ impl OpenCheckApp {
         } else {
             self.section_at_selection();
         }
+    }
+
+    /// Z in the 3D view: pressed twice quickly (`zz`), the ids of the
+    /// selection. Returns the text for the clipboard.
+    pub fn press_z(&mut self, now: f64) -> Option<String> {
+        match self.id_copy.pressed.take() {
+            Some(at) if now - at < 0.5 => self.copy_element_ids(),
+            _ => {
+                self.id_copy.pressed = Some(now);
+                None
+            }
+        }
+    }
+
+    /// The authoring tool's ids of the selected elements, or of the elements
+    /// of the finding or issue shown, as Revit's Select by ID takes them:
+    /// `123;456`. Of one model at a time, since Revit selects in one file:
+    /// the next call gives the next model's.
+    fn copy_element_ids(&mut self) -> Option<String> {
+        let mut elements: Vec<ElementRef> = self.view.selection.clone();
+        if elements.is_empty()
+            && let Some(focus) = &self.view.focus
+        {
+            elements.extend(focus.a.iter().chain(&focus.b).copied());
+            elements.sort_by_key(|e| (e.model.0, e.express_id));
+        }
+        if elements.is_empty() {
+            self.notify("Select elements to copy their ids".to_owned());
+            return None;
+        }
+        let mut models: Vec<ModelId> = Vec::new();
+        for e in &elements {
+            if !models.contains(&e.model) {
+                models.push(e.model);
+            }
+        }
+        // The model after the one copied last, while the selection is the same.
+        let next = match &self.id_copy.last {
+            Some((of, model)) if *of == elements => models
+                .iter()
+                .position(|m| m == model)
+                .map_or(0, |i| (i + 1) % models.len()),
+            _ => 0,
+        };
+        let model = models[next];
+        let name = |id: ModelId| {
+            self.federation
+                .get(id)
+                .map(|m| m.short_name.clone())
+                .unwrap_or_default()
+        };
+        let of_model = elements.iter().filter(|e| e.model == model).count();
+        let ids = id_list(elements.iter().filter(|e| e.model == model).map(|e| {
+            self.federation
+                .get(e.model)
+                .and_then(|m| m.element(e.express_id))
+                .map(crate::issues::element_id)
+                .unwrap_or_default()
+        }));
+        let count = ids.split(';').filter(|id| !id.is_empty()).count();
+        let mut message = match (count, of_model) {
+            (0, _) => format!("No ids to copy: the elements of {} have none", name(model)),
+            (1, 1) => format!("Id copied from {}", name(model)),
+            (n, of) if n == of => format!("{n} ids copied from {}", name(model)),
+            (n, of) => format!("{n} ids copied from {}, {} without id", name(model), of - n),
+        };
+        if models.len() > 1 {
+            let after = models[(next + 1) % models.len()];
+            message.push_str(&format!(" · zz again for {}", name(after)));
+        }
+        self.notify(message);
+        self.id_copy.last = Some((elements, model));
+        (count > 0).then_some(ids)
     }
 
     // ---- Checking -------------------------------------------------------------
@@ -2354,5 +2450,17 @@ impl IssueView {
         issue.section = self.section;
         issue.show_context = self.show_context;
         issue.hidden = self.hidden.clone();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::id_list;
+
+    #[test]
+    fn ids_are_listed_once_each_as_select_by_id_takes_them() {
+        let ids = ["412345", "", "498721", "412345"].map(str::to_owned);
+        assert_eq!(id_list(ids), "412345;498721");
+        assert_eq!(id_list(Vec::new()), "");
     }
 }

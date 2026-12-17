@@ -113,6 +113,7 @@ Navigation that needs no training:
 | H, Shift+H, I | Hide selection, show all, isolate |
 | X | X-ray |
 | C | Section just above the selection; drag the scissors to move it |
+| Z Z | Copy the ids of the selected elements (the IFC `Tag`, Revit's Element ID) as `123;456`, to paste in Revit's *Select by ID*. One model at a time: press again for the next model |
 | M | Laser measure (click keeps a reading). Ctrl+click measures point to point and snaps to corners and edges |
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | New, open, save, save as project |
 | F12 | Frame time and display scale in the status bar |

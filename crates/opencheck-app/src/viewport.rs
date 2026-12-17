@@ -860,6 +860,24 @@ fn handle_keyboard(app: &mut OpenCheckApp, ui: &egui::Ui, response: &egui::Respo
     if pressed(egui::Key::C) {
         app.toggle_section();
     }
+    // Held down, Z repeats: that is not the double press that copies ids.
+    let z = ui.input(|i| {
+        !i.modifiers.command
+            && i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    egui::Event::Key {
+                        key: egui::Key::Z,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    }
+                )
+            })
+    });
+    if z && let Some(ids) = app.press_z(ui.input(|i| i.time)) {
+        ui.ctx().copy_text(ids);
+    }
     if pressed(egui::Key::M) {
         app.measure.toggle();
     }
