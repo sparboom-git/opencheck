@@ -74,7 +74,8 @@ pub enum Walk {
 /// Where findings go when they become issues.
 #[derive(Debug, Clone, PartialEq)]
 pub enum IssueTarget {
-    /// One issue holding all of them.
+    /// One issue holding all of them. A single finding takes what is on
+    /// screen; several are framed together, in the direction of the view.
     Bundle,
     /// One issue holding all of them, framed on them rather than on what is
     /// on screen: for issues Claude makes and for clashes picked in 3D.
@@ -1494,6 +1495,13 @@ impl OpenCheckApp {
             }
             if use_current {
                 current.apply_to(&mut issue);
+                // What is on screen is one finding, the one last looked at.
+                // An issue of several keeps the section and what is hidden,
+                // seen from where the reviewer stands, but far enough back
+                // to hold all of its findings, so its picture shows them all.
+                if entries.len() > 1 {
+                    issue.camera = Some(framed);
+                }
             }
             issue.add_components(entries.iter().flat_map(|e| e.components.iter().cloned()));
             issue
