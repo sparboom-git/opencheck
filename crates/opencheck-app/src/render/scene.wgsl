@@ -31,6 +31,9 @@ const SELECTED_COLOR: vec3<f32> = vec3<f32>(0.0, 0.80, 0.0);
 const GHOST_COLOR: vec3<f32> = vec3<f32>(0.62, 0.66, 0.72);
 const FOCUS_A_COLOR: vec3<f32> = vec3<f32>(0.910, 0.396, 0.059);
 const FOCUS_B_COLOR: vec3<f32> = vec3<f32>(0.122, 0.373, 0.820);
+// Outlines of see-through elements: their own colour, darkened.
+const EDGE_DARKEN: f32 = 0.35;
+const EDGE_ALPHA: f32 = 0.85;
 
 struct VertexIn {
     @location(0) position: vec3<f32>,
@@ -122,12 +125,35 @@ fn vs_transparent(input: VertexIn) -> VertexOut {
     return shade_vertex(input, color);
 }
 
-fn lit(input: VertexOut) -> vec3<f32> {
+// Outlines of see-through elements. A pane or a reservation with a nearly
+// clear surface style leaves almost nothing on the screen; its edges do.
+// The edge buffer only holds elements whose own colour is see-through, so
+// they are drawn exactly when that colour is: normally, or under the pointer.
+@vertex
+fn vs_edge(input: VertexIn) -> VertexOut {
+    let mode = element_modes[input.slot];
+    if mode != MODE_NORMAL && mode != MODE_HOVER {
+        return culled();
+    }
+    var out = shade_vertex(input, vec4<f32>(input.color.rgb * EDGE_DARKEN, EDGE_ALPHA));
+    // Depth as if a little nearer the eye, so an edge lying in an opaque
+    // face is not lost to it. Only the depth: the line stays where it is.
+    let nearer = input.position + (camera.eye.xyz - input.position) * 0.002;
+    let clip = camera.view_proj * vec4<f32>(nearer, 1.0);
+    out.clip.z = clip.z / clip.w * out.clip.w;
+    return out;
+}
+
+fn cut_by_section(world: vec3<f32>) {
     if camera.params.x > 0.5 {
-        if dot(input.world - camera.section_point.xyz, camera.section_normal.xyz) > 0.0 {
+        if dot(world - camera.section_point.xyz, camera.section_normal.xyz) > 0.0 {
             discard;
         }
     }
+}
+
+fn lit(input: VertexOut) -> vec3<f32> {
+    cut_by_section(input.world);
     // IFC winding is not reliable, so light both sides of every face.
     var n = normalize(input.normal);
     let to_eye = normalize(camera.eye.xyz - input.world);
@@ -149,4 +175,10 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     // The egui framebuffer is not sRGB: colours are written gamma encoded,
     // and IFC surface colours are already given in that space.
     return vec4<f32>(rgb * input.color.a, input.color.a);
+}
+
+@fragment
+fn fs_edge(input: VertexOut) -> @location(0) vec4<f32> {
+    cut_by_section(input.world);
+    return vec4<f32>(input.color.rgb * input.color.a, input.color.a);
 }

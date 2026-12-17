@@ -81,6 +81,8 @@ pub struct CameraUniform {
 pub struct GeometryChunk {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+    /// Outlines of the see-through meshes: two vertices per line.
+    pub edges: Vec<Vertex>,
 }
 
 /// One uploaded chunk. A large model owns several.
@@ -89,12 +91,15 @@ struct GpuModel {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
+    /// Outlines of the see-through elements, when the chunk has any.
+    edges: Option<(wgpu::Buffer, u32)>,
     visible: bool,
 }
 
 pub struct SceneGpu {
     opaque: wgpu::RenderPipeline,
     transparent: wgpu::RenderPipeline,
+    edges: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     camera: wgpu::Buffer,
@@ -142,7 +147,7 @@ impl SceneGpu {
             immediate_size: 0,
         });
 
-        let pipeline = |label: &str, vs: &str, transparent: bool| {
+        let pipeline = |label: &str, vs: &str, fs: &str, lines: bool, transparent: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
@@ -153,7 +158,11 @@ impl SceneGpu {
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 },
                 primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    topology: if lines {
+                        wgpu::PrimitiveTopology::LineList
+                    } else {
+                        wgpu::PrimitiveTopology::TriangleList
+                    },
                     cull_mode: None,
                     ..Default::default()
                 },
@@ -171,7 +180,7 @@ impl SceneGpu {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some(fs),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: render_state.target_format,
                         blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
@@ -183,8 +192,16 @@ impl SceneGpu {
                 cache: None,
             })
         };
-        let opaque = pipeline("opencheck_opaque", "vs_opaque", false);
-        let transparent = pipeline("opencheck_transparent", "vs_transparent", true);
+        let opaque = pipeline("opencheck_opaque", "vs_opaque", "fs_main", false, false);
+        let transparent = pipeline(
+            "opencheck_transparent",
+            "vs_transparent",
+            "fs_main",
+            false,
+            true,
+        );
+        // Drawn last and without writing depth, like the faces they outline.
+        let edges = pipeline("opencheck_edges", "vs_edge", "fs_edge", true, true);
 
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("opencheck_camera"),
@@ -202,6 +219,7 @@ impl SceneGpu {
             .insert(SceneGpu {
                 opaque,
                 transparent,
+                edges,
                 bind_group_layout,
                 bind_group,
                 camera,
@@ -266,6 +284,14 @@ impl SceneGpu {
                     usage: wgpu::BufferUsages::INDEX,
                 }),
                 index_count: chunk.indices.len() as u32,
+                edges: (!chunk.edges.is_empty()).then(|| {
+                    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("opencheck_model_edges"),
+                        contents: bytemuck::cast_slice(&chunk.edges),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    });
+                    (buffer, chunk.edges.len() as u32)
+                }),
                 visible: true,
             })
             .collect();
@@ -348,6 +374,13 @@ impl CallbackTrait for ViewportCallback {
                 render_pass.set_vertex_buffer(0, model.vertices.slice(..));
                 render_pass.set_index_buffer(model.indices.slice(..), wgpu::IndexFormat::Uint32);
                 render_pass.draw_indexed(0..model.index_count, 0, 0..1);
+            }
+        }
+        render_pass.set_pipeline(&scene.edges);
+        for model in scene.models.iter().filter(|m| m.visible) {
+            if let Some((buffer, count)) = &model.edges {
+                render_pass.set_vertex_buffer(0, buffer.slice(..));
+                render_pass.draw(0..*count, 0..1);
             }
         }
     }

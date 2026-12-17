@@ -158,6 +158,22 @@ impl ViewState {
                 });
             }
             chunk.indices.extend(mesh.indices.iter().map(|i| base + i));
+            // A see-through mesh also gets its outline, or a nearly clear
+            // one could not be seen at all.
+            if mesh.is_transparent() {
+                for end in feature_edges(&mesh.positions, &mesh.indices)
+                    .into_iter()
+                    .flatten()
+                {
+                    let p = Vec3::from_array(mesh.positions[end as usize]);
+                    chunk.edges.push(Vertex {
+                        position: transform.transform_point3(p).to_array(),
+                        normal: [0; 4],
+                        color,
+                        slot,
+                    });
+                }
+            }
         }
         chunks.retain(|c| !c.indices.is_empty());
 
@@ -543,6 +559,66 @@ pub struct PickHit {
     pub distance: f32,
 }
 
+/// The edges of a triangle mesh worth drawing as its outline: where the
+/// surface ends, and where it folds by more than about 30 degrees. The
+/// diagonals inside a flat face and the facets of a round one are left out.
+/// Each edge is a pair of indices into `positions`.
+fn feature_edges(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[u32; 2]> {
+    /// Cosine of the fold from which an edge is drawn.
+    const FOLD: f32 = 0.85;
+    struct Edge {
+        ends: [u32; 2],
+        normal: Vec3,
+        faces: u32,
+        folded: bool,
+    }
+    // Meshes repeat a corner once per face, so corners are matched by
+    // position (to a tenth of a millimetre), not by index.
+    let mut welded: FxHashMap<[i64; 3], u32> = FxHashMap::default();
+    let mut weld = |i: u32| {
+        let key = positions[i as usize].map(|v| (f64::from(v) * 1e4).round() as i64);
+        let next = welded.len() as u32;
+        *welded.entry(key).or_insert(next)
+    };
+    let mut edges: FxHashMap<(u32, u32), Edge> = FxHashMap::default();
+    for tri in indices.as_chunks::<3>().0 {
+        if tri.iter().any(|&i| i as usize >= positions.len()) {
+            continue;
+        }
+        let [a, b, c] = tri.map(|i| Vec3::from_array(positions[i as usize]));
+        let normal = (b - a).cross(c - a).normalize_or_zero();
+        if normal == Vec3::ZERO {
+            continue;
+        }
+        let ids = tri.map(&mut weld);
+        for k in 0..3 {
+            let (i, j) = (k, (k + 1) % 3);
+            if ids[i] == ids[j] {
+                continue;
+            }
+            let key = (ids[i].min(ids[j]), ids[i].max(ids[j]));
+            edges
+                .entry(key)
+                .and_modify(|e| {
+                    e.faces += 1;
+                    // Winding is not reliable, so a face and its mirror count as flat.
+                    e.folded |= e.normal.dot(normal).abs() < FOLD;
+                })
+                .or_insert(Edge {
+                    ends: [tri[i], tri[j]],
+                    normal,
+                    faces: 1,
+                    folded: false,
+                });
+        }
+    }
+    edges
+        .into_values()
+        .filter(|e| e.faces != 2 || e.folded)
+        .map(|e| e.ends)
+        .collect()
+}
+
 /// Unit normal to `Snorm8x4`; plenty of precision for shading.
 fn pack_normal(n: Vec3) -> [i8; 4] {
     let q = |v: f32| (v.clamp(-1.0, 1.0) * 127.0).round() as i8;
@@ -634,5 +710,35 @@ mod tests {
             dir: Vec3::NEG_Z,
         };
         assert!(ray_aabb(&miss, &b).is_none());
+    }
+
+    #[test]
+    fn outline_of_a_box_is_its_twelve_edges() {
+        // Every face has its own four corners, as IFC tessellation gives them.
+        let mut positions = Vec::new();
+        let mut indices = Vec::new();
+        for axis in 0..3 {
+            for side in [0.0, 1.0] {
+                let base = positions.len() as u32;
+                for (u, v) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+                    let mut p = [0.0; 3];
+                    p[axis] = side;
+                    p[(axis + 1) % 3] = u;
+                    p[(axis + 2) % 3] = v;
+                    positions.push(p);
+                }
+                indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
+            }
+        }
+        // No diagonals: twelve edges, each along one axis.
+        let edges = feature_edges(&positions, &indices);
+        assert_eq!(edges.len(), 12);
+        for [a, b] in edges {
+            let d =
+                Vec3::from_array(positions[a as usize]) - Vec3::from_array(positions[b as usize]);
+            assert!((d.abs().max_element() - 1.0).abs() < 1e-6 && (d.length() - 1.0).abs() < 1e-6);
+        }
+        // A single flat face is outlined by its border.
+        assert_eq!(feature_edges(&positions[..4], &indices[..6]).len(), 4);
     }
 }
