@@ -860,6 +860,26 @@ pub struct Table {
     /// Column widths in points.
     pub widths: Vec<f32>,
     pub rows: Vec<Vec<Vec<Block>>>,
+    /// Row heights in points, where Word holds a row to an exact height.
+    pub heights: Vec<Option<f32>>,
+    /// The cells' content stands at the bottom of the row.
+    pub bottom: bool,
+    /// Set when the table floats: it is placed on the page and the text
+    /// does not make room for it, e.g. a logo in a corner of the header.
+    pub float: Option<TableFloat>,
+}
+
+/// Where a floating table is placed.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TableFloat {
+    /// Measured from the page's edges, not from the margins.
+    pub page_x: bool,
+    pub page_y: bool,
+    /// At the left, centre or right; None: `x` points from the left.
+    pub align: Option<Align>,
+    pub x: f32,
+    /// Points from the top.
+    pub y: f32,
 }
 
 /// Character formatting; `None` where it is inherited.
@@ -1116,7 +1136,51 @@ impl PartReader<'_> {
             .children_named("w:tr")
             .map(|r| r.children_named("w:tc").map(|c| self.blocks(c)).collect())
             .collect();
-        Table { widths, rows }
+        let heights = t
+            .children_named("w:tr")
+            .map(|r| {
+                let height = r.child("w:trPr")?.child("w:trHeight")?;
+                (height.attr("w:hRule") == Some("exact"))
+                    .then(|| height.attr("w:val")?.parse::<f32>().ok())
+                    .flatten()
+                    .map(|v| v / 20.0)
+            })
+            .collect();
+        let mut cells = t
+            .children_named("w:tr")
+            .flat_map(|r| r.children_named("w:tc"))
+            .peekable();
+        let bottom = cells.peek().is_some()
+            && cells.all(|c| c.child("w:tcPr").and_then(|p| p.val("w:vAlign")) == Some("bottom"));
+        let float = t
+            .child("w:tblPr")
+            .and_then(|p| p.child("w:tblpPr"))
+            .map(|p| {
+                let points = |a: &str| {
+                    p.attr(a)
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .map_or(0.0, |v| v / 20.0)
+                };
+                TableFloat {
+                    page_x: p.attr("w:horzAnchor") == Some("page"),
+                    page_y: p.attr("w:vertAnchor") == Some("page"),
+                    align: match p.attr("w:tblpXSpec") {
+                        Some("right" | "outside") => Some(Align::Right),
+                        Some("center") => Some(Align::Center),
+                        Some("left" | "inside") => Some(Align::Left),
+                        _ => None,
+                    },
+                    x: points("w:tblpX"),
+                    y: points("w:tblpY"),
+                }
+            });
+        Table {
+            widths,
+            rows,
+            heights,
+            bottom,
+            float,
+        }
     }
 
     fn para(&mut self, p: &El) -> Para {
@@ -1241,7 +1305,7 @@ impl PartReader<'_> {
         };
         let id = drawing.find("a:blip")?.attr("r:embed")?;
         let part = self.rels.get(id)?.clone();
-        self.keep(&part)?;
+        let part = self.keep(&part)?;
         Some(Run::Picture {
             part,
             width: emu("cx"),
@@ -1262,7 +1326,7 @@ impl PartReader<'_> {
                 (k.trim() == key).then(|| v.trim().trim_end_matches("pt").parse::<f32>().ok())?
             })
         };
-        self.keep(&part)?;
+        let part = self.keep(&part)?;
         Some(Run::Picture {
             part,
             width: length("width").unwrap_or(100.0),
@@ -1270,10 +1334,18 @@ impl PartReader<'_> {
         })
     }
 
-    fn keep(&mut self, part: &str) -> Option<()> {
+    /// Keeps the picture among the layout's media and gives the name it
+    /// has there. A vector drawing Word keeps as EMF, which the typesetter
+    /// cannot show, is kept as SVG under the part's name with `.svg` added.
+    fn keep(&mut self, part: &str) -> Option<String> {
         let bytes = self.docx.parts.get(part)?;
+        if let Some(svg) = crate::emf::to_svg(bytes) {
+            let name = format!("{part}.svg");
+            self.media.insert(name.clone(), svg.into_bytes());
+            return Some(name);
+        }
         self.media.insert(part.to_owned(), bytes.clone());
-        Some(())
+        Some(part.to_owned())
     }
 }
 

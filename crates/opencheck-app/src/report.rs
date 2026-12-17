@@ -277,10 +277,12 @@ pub fn main(layout: &Layout, report: &Report, index: usize, watermark: bool) -> 
     ));
 
     // Page, header and footer.
+    // The header's block starts at the left margin, its distance from the
+    // top edge; a floating table in it is placed from there.
     let header = |blocks: &[docx::Block]| -> String {
         let mut h = String::new();
         for b in blocks {
-            block_of(&mut h, b, layout, &fields);
+            block_of(&mut h, b, layout, &fields, Some((page.left, page.header)));
         }
         h
     };
@@ -380,7 +382,7 @@ pub fn main(layout: &Layout, report: &Report, index: usize, watermark: bool) -> 
 
     // The template's own text around the report.
     for b in &layout.body {
-        block_of(&mut t, b, layout, &fields);
+        block_of(&mut t, b, layout, &fields, None);
         t.push('\n');
     }
     t
@@ -406,13 +408,18 @@ fn blocks_height(blocks: &[docx::Block], layout: &Layout) -> f32 {
                 let rule = style.para.over(&p.format).rule_below.map_or(0.0, |_| 4.0);
                 line.max(pictures) + rule
             }
+            // A floating table takes no room in the text.
+            docx::Block::Table(t) if t.float.is_some() => 0.0,
             docx::Block::Table(t) => t
                 .rows
                 .iter()
-                .map(|row| {
-                    row.iter()
-                        .map(|cell| blocks_height(cell, layout))
-                        .fold(0.0, f32::max)
+                .enumerate()
+                .map(|(i, row)| {
+                    t.heights.get(i).copied().flatten().unwrap_or_else(|| {
+                        row.iter()
+                            .map(|cell| blocks_height(cell, layout))
+                            .fold(0.0, f32::max)
+                    })
                 })
                 .sum(),
         })
@@ -480,34 +487,85 @@ fn shows_picture(part: &str) -> bool {
         .any(|x| lower.ends_with(x))
 }
 
-fn block_of(t: &mut String, b: &docx::Block, layout: &Layout, fields: &[(&str, String)]) {
+/// A block of the template. `origin`: where the block's container starts on
+/// the page (from the left and the top edge, in points), for a container
+/// that can hold a floating table (the header); None lays such a table in
+/// the text like any other.
+fn block_of(
+    t: &mut String,
+    b: &docx::Block,
+    layout: &Layout,
+    fields: &[(&str, String)],
+    origin: Option<(f32, f32)>,
+) {
     match b {
         docx::Block::Para(p) => para_of(t, p, layout, fields),
         docx::Block::Table(table) => {
-            let columns: Vec<String> =
-                if table.widths.iter().all(|w| *w > 0.0) && !table.widths.is_empty() {
-                    table.widths.iter().map(|w| format!("{w}pt")).collect()
-                } else {
-                    let n = table.rows.iter().map(Vec::len).max().unwrap_or(1);
-                    vec!["1fr".to_owned(); n]
-                };
-            t.push_str(&format!(
-                "#table(columns: ({},), stroke: none, inset: (x: 0pt, y: 2pt), column-gutter: 8pt,\n",
-                columns.join(", ")
-            ));
+            let sized = table.widths.iter().all(|w| *w > 0.0) && !table.widths.is_empty();
+            let columns: Vec<String> = if sized {
+                table.widths.iter().map(|w| format!("{w}pt")).collect()
+            } else {
+                let n = table.rows.iter().map(Vec::len).max().unwrap_or(1);
+                vec!["1fr".to_owned(); n]
+            };
+            let float = table.float.filter(|_| sized).zip(origin);
+            let mut args = format!("columns: ({},), stroke: none", columns.join(", "));
+            // A floating table is a frame for what it holds (a logo): its
+            // cells are as large as Word makes them, with nothing around.
+            args.push_str(if float.is_some() {
+                ", inset: 0pt, column-gutter: 0pt"
+            } else {
+                ", inset: (x: 0pt, y: 2pt), column-gutter: 8pt"
+            });
+            if table.heights.iter().any(Option::is_some) {
+                let rows: Vec<String> = table
+                    .heights
+                    .iter()
+                    .map(|h| h.map_or_else(|| "auto".to_owned(), |h| format!("{h}pt")))
+                    .collect();
+                args.push_str(&format!(", rows: ({},)", rows.join(", ")));
+            }
+            if table.bottom {
+                args.push_str(", align: bottom + left");
+            }
+            let mut cells = String::new();
             for row in &table.rows {
                 for cell in row {
                     let mut c = String::new();
                     for b in cell {
-                        block_of(&mut c, b, layout, fields);
+                        block_of(&mut c, b, layout, fields, None);
                     }
-                    t.push_str(&format!("  [{c}],\n"));
+                    cells.push_str(&format!("  [{c}],\n"));
                 }
                 for _ in row.len()..columns.len() {
-                    t.push_str("  [],\n");
+                    cells.push_str("  [],\n");
                 }
             }
-            t.push_str(")\n");
+            match float {
+                Some((float, (left, top))) => {
+                    let page = &layout.page;
+                    let width: f32 = table.widths.iter().sum();
+                    // Where the table may stand: the page or the text column.
+                    let (from, to) = if float.page_x {
+                        (0.0, page.width)
+                    } else {
+                        (page.left, page.width - page.right)
+                    };
+                    let x = match float.align {
+                        Some(docx::Align::Right) => to - width,
+                        Some(docx::Align::Center) => (from + to - width) / 2.0,
+                        Some(_) => from,
+                        None => from + float.x,
+                    };
+                    let y = if float.page_y { float.y } else { top + float.y };
+                    t.push_str(&format!(
+                        "#place(top + left, dx: {}pt, dy: {}pt, table({args},\n{cells}))\n",
+                        x - left,
+                        y - top
+                    ));
+                }
+                None => t.push_str(&format!("#table({args},\n{cells})\n")),
+            }
         }
     }
 }
@@ -875,6 +933,7 @@ fn block_typst(
                     issue,
                     picture.as_deref(),
                     block.notes.get(&issue.guid),
+                    block.lists_elements(issue),
                 );
             }
         }
@@ -1163,12 +1222,21 @@ fn counts(t: &mut String, issues: &[&Issue]) {
     t.push_str(")\n");
 }
 
+/// What an issue says of its elements when they are not listed.
+pub fn unlisted_da(count: usize) -> String {
+    format!(
+        "{count} {}, ikke listet",
+        if count == 1 { "element" } else { "elementer" }
+    )
+}
+
 fn issue_card(
     t: &mut String,
     number: usize,
     issue: &Issue,
     picture: Option<&str>,
     note: Option<&String>,
+    list_elements: bool,
 ) {
     let responsible: Vec<String> = issue
         .responsible
@@ -1228,6 +1296,9 @@ fn issue_card(
     if issue.solved_by_update {
         rows.push(("Løst", s("Løst ved modelopdatering")));
     }
+    if !list_elements && !issue.components.is_empty() {
+        rows.push(("Elementer", s(&unlisted_da(issue.components.len()))));
+    }
     let rows: Vec<String> = rows
         .iter()
         .map(|(k, v)| format!("({}, {v})", s(k)))
@@ -1244,6 +1315,7 @@ fn issue_card(
     let components: Vec<String> = issue
         .components
         .iter()
+        .filter(|_| list_elements)
         .map(|c| {
             let role = match c.role {
                 ComponentRole::A => "A",
@@ -1281,6 +1353,37 @@ fn issue_card(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_issue_can_be_shown_without_the_list_of_its_elements() {
+        let issue: Issue = serde_json::from_value(serde_json::json!({
+            "guid": "g1", "title": "Duct vs Beam", "status": "open", "priority": "critical",
+            "created": "", "modified": "", "point": [0.0, 0.0, 0.0], "findings": [],
+            "components": [
+                {"role": "a", "model": "VEN", "ifc_class": "IfcDuctSegment", "name": "Kanal",
+                 "global_id": "2O2Fr$t4X7Zf8NOew3FLAA", "tag": "301"},
+                {"role": "b", "model": "KON", "ifc_class": "IfcBeam", "name": "Bjælke",
+                 "global_id": "2O2Fr$t4X7Zf8NOew3FLBB", "tag": "302"}
+            ]
+        }))
+        .unwrap();
+        let mut listed = String::new();
+        issue_card(&mut listed, 1, &issue, None, None, true);
+        assert!(listed.contains("2O2Fr$t4X7Zf8NOew3FLAA"), "{listed}");
+        assert!(!listed.contains("ikke listet"), "{listed}");
+
+        let mut unlisted = String::new();
+        issue_card(&mut unlisted, 1, &issue, None, None, false);
+        assert!(!unlisted.contains("2O2Fr$t4X7Zf8NOew3FL"), "{unlisted}");
+        assert!(!unlisted.contains("Kanal"), "{unlisted}");
+        assert!(unlisted.contains("2 elementer, ikke listet"), "{unlisted}");
+
+        // The choice is the block's, per issue.
+        let mut block = crate::reports::Block::default();
+        assert!(block.lists_elements(&issue));
+        block.unlisted.push("g1".into());
+        assert!(!block.lists_elements(&issue));
+    }
     use crate::reports::{Report, Revision, default_blocks};
     use opencheck_core::check::Severity;
 

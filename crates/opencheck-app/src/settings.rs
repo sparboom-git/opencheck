@@ -389,7 +389,8 @@ fn report_section(app: &mut OpenCheckApp, ui: &mut egui::Ui) {
                 RichText::new(
                     "Write a field in the template as {{name}}, in the text, header or footer; \
                      it is replaced by the report's value. {{revisions}} and {{content}} stand \
-                     alone in a paragraph. Pictures must be PNG, JPEG or SVG to show in the PDF. \
+                     alone in a paragraph. Pictures must be PNG, JPEG or SVG to show in the PDF; a vector drawing Word \
+                     keeps as EMF (a logo) is shown too, a WMF or an EMF holding a photo is not. \
                      The preview follows the template file as it is saved.",
                 )
                 .small()

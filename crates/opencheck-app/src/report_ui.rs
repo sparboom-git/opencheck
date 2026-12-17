@@ -851,6 +851,29 @@ fn filter_editor(
         if included {
             let note = block.notes.entry(issue.guid.clone()).or_default();
             ui.indent(("note", &issue.guid), |ui| {
+                if !issue.components.is_empty() {
+                    let mut listed = !block.unlisted.contains(&issue.guid);
+                    let count = issue.components.len();
+                    if ui
+                        .checkbox(
+                            &mut listed,
+                            RichText::new(format!(
+                                "List the {count} {}",
+                                if count == 1 { "element" } else { "elements" }
+                            ))
+                            .small(),
+                        )
+                        .on_hover_text(
+                            "Off: the issue is in the report with its picture and facts and \
+                             how many elements it has, but without the table of every \
+                             element and its ids",
+                        )
+                        .changed()
+                    {
+                        flip(&mut block.unlisted, issue.guid.clone());
+                        changed = true;
+                    }
+                }
                 changed |= ui
                     .add(
                         egui::TextEdit::multiline(note)
@@ -1666,7 +1689,15 @@ fn preview_issue(
                         ))
                         .small(),
                     );
-                    for c in issue.components.iter().take(4) {
+                    if !block.lists_elements(issue) && !issue.components.is_empty() {
+                        ui.label(
+                            RichText::new(crate::report::unlisted_da(issue.components.len()))
+                                .small()
+                                .color(MUTED),
+                        );
+                    }
+                    let listed = if block.lists_elements(issue) { 4 } else { 0 };
+                    for c in issue.components.iter().take(listed) {
                         ui.label(
                             RichText::new(format!(
                                 "{}  {}",

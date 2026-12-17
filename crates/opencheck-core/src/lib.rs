@@ -18,6 +18,7 @@ pub mod check;
 mod dimensions;
 mod discipline;
 pub mod docx;
+pub mod emf;
 mod federation;
 mod geometry;
 mod loader;

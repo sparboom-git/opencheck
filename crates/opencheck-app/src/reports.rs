@@ -542,6 +542,9 @@ pub struct Block {
     pub filter: IssueFilter,
     /// A comment per issue (GUID), in this report only.
     pub notes: BTreeMap<String, String>,
+    /// Issues (GUID) shown without the list of their elements: the issue is
+    /// in the report, with how many elements it has, but not each of them.
+    pub unlisted: Vec<String>,
     /// Pictures added by hand, shown after the text.
     pub pictures: Vec<BlockPicture>,
 }
@@ -598,6 +601,7 @@ impl Default for Block {
             body: String::new(),
             filter: IssueFilter::default(),
             notes: BTreeMap::new(),
+            unlisted: Vec::new(),
             pictures: Vec::new(),
         }
     }
@@ -612,6 +616,11 @@ impl Block {
             body: body.to_owned(),
             ..Self::default()
         }
+    }
+
+    /// Whether the issue's elements are listed one by one in this block.
+    pub fn lists_elements(&self, issue: &Issue) -> bool {
+        !self.unlisted.contains(&issue.guid)
     }
 
     /// The issues the block shows, most critical first, then in list order.

@@ -412,8 +412,13 @@ impl Writer {
                         .pictures
                         .get(&issue.guid)
                         .and_then(|hash| pictures.get(hash));
-                    let card =
-                        self.issue_card(number, issue, picture, block.notes.get(&issue.guid));
+                    let card = self.issue_card(
+                        number,
+                        issue,
+                        picture,
+                        block.notes.get(&issue.guid),
+                        block.lists_elements(issue),
+                    );
                     out.push_str(&card);
                 }
             }
@@ -732,6 +737,7 @@ impl Writer {
         issue: &Issue,
         picture: Option<&Vec<u8>>,
         note: Option<&String>,
+        list_elements: bool,
     ) -> String {
         let mut out = para(
             &format!(
@@ -804,6 +810,12 @@ impl Writer {
         if issue.solved_by_update {
             rows.push(("Løst", "Løst ved modelopdatering".to_owned()));
         }
+        if !list_elements && !issue.components.is_empty() {
+            rows.push((
+                "Elementer",
+                crate::report::unlisted_da(issue.components.len()),
+            ));
+        }
         let w = widths(self.width, &[0.42, 0.58]);
         let shot = match picture {
             Some(png) => para(
@@ -817,7 +829,7 @@ impl Writer {
         if !issue.description.trim().is_empty() {
             out.push_str(&para(&run(issue.description.trim(), ""), ""));
         }
-        if !issue.components.is_empty() {
+        if list_elements && !issue.components.is_empty() {
             let w = widths(self.width, &[0.04, 0.12, 0.34, 0.16, 0.09, 0.25]);
             let small = "<w:sz w:val=\"15\"/>";
             let head = format!("<w:b/>{}{small}", muted());
